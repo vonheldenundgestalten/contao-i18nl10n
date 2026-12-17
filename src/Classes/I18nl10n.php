@@ -1,10 +1,12 @@
 <?php
+
+declare(strict_types=1);
+
 /**
  * i18nl10n Contao Module
  *
  * The i18nl10n module for Contao allows you to manage multilingual content
  * on the element level rather than with page trees.
- *
  *
  * @copyright   Copyright (c) 2014-2015 Verstärker, Patric Eberle
  * @author      Patric Eberle <line-in@derverstaerker.ch>
@@ -14,545 +16,390 @@
 
 namespace Verstaerker\I18nl10nBundle\Classes;
 
+use Contao\BackendUser;
+use Contao\Config;
+use Contao\CoreBundle\Intl\Locales;
+use Contao\CoreBundle\Security\Authentication\Token\TokenChecker;
+use Contao\PageModel;
+use Contao\StringUtil;
+use Contao\System;
+use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\Connection;
+use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Contracts\Service\ResetInterface;
+
 /**
- * Class I18nl10n
+ * Central access to the i18nl10n configuration and localizations.
  *
- * Global Functions for i18nl10n module
- *
- * @package Verstaerker\I18nl10nBundle\Classes
+ * Registered as the "verstaerker_i18nl10n.i18nl10n" service. The static
+ * getInstance() method is kept for backwards compatibility with templates
+ * and third party code.
  */
-class I18nl10n extends \Controller
+class I18nl10n implements ResetInterface
 {
-    /**
-     * Known and unsupported Contao modules
-     *
-     * @var array
-     */
-    protected $unsupportedModules = array();
+    public const URL_MODE_PARAMETER = 'parameter';
+    public const URL_MODE_ALIAS = 'alias';
+    public const URL_MODE_URL = 'url';
 
     /**
-     * Class instance
-     *
-     * @var I18nl10n
+     * Shared text columns of tl_page and tl_page_i18nl10n.
      */
-    protected static $instance = null;
-
-    /**
-     * Current time
-     *
-     * @var Integer
-     */
-    private $time;
-
-    /**
-     * Shared text columns of tl_page and tl_page_i18nl10n
-     *
-     * @var array
-     */
-    protected $textTableFields = array(
+    private const TEXT_TABLE_FIELDS = [
         'title', 'language', 'pageTitle', 'description', 'url', 'cssClass',
-        'dateFormat', 'timeFormat', 'datimFormat', 'start', 'stop'
-    );
+        'dateFormat', 'timeFormat', 'datimFormat', 'start', 'stop',
+    ];
 
     /**
-     * Shared meta data columns of tl_page and tl_page_i18nl10n
-     *
-     * @var array
+     * Shared meta data columns of tl_page and tl_page_i18nl10n.
      */
-    protected $metaTableFields = array('id', 'pid', 'sorting', 'tstamp', 'alias', 'i18nl10n_published');
+    private const META_TABLE_FIELDS = ['id', 'pid', 'sorting', 'tstamp', 'alias', 'i18nl10n_published'];
 
-    /**
-     * Initialize class
-     */
-    public function __construct()
-    {
-        $this->time = time();
+    private array|null $rootPages = null;
 
-        // Import database handler
-        $this->import('Database');
+    private array $localizationCache = [];
+
+    public function __construct(
+        private readonly Connection $connection,
+        private readonly TokenChecker $tokenChecker,
+        private readonly Security $security,
+        private readonly Locales $locales,
+    ) {
     }
 
     /**
-     * Get table columns
-     *
-     * @param $blnIncludeMeta   boolean     Include meta data fields
-     *
-     * @return string|array
+     * Backwards compatible access to the service.
      */
-    public function getTableFields($blnIncludeMeta = false)
+    public static function getInstance(): self
     {
-        // Get language specific page properties
-        $fields = $this->textTableFields;
+        return System::getContainer()->get('verstaerker_i18nl10n.i18nl10n');
+    }
 
-        if ($blnIncludeMeta) {
-            $fields = array_merge($fields, $this->metaTableFields);
+    public function reset(): void
+    {
+        $this->rootPages = null;
+        $this->localizationCache = [];
+    }
+
+    /**
+     * Get the configured URL mode ("parameter", "alias" or "url").
+     */
+    public function getUrlMode(): string
+    {
+        $mode = (string) Config::get('i18nl10n_urlParam');
+
+        return \in_array($mode, [self::URL_MODE_PARAMETER, self::URL_MODE_ALIAS, self::URL_MODE_URL], true)
+            ? $mode
+            : self::URL_MODE_PARAMETER;
+    }
+
+    /**
+     * Get table columns.
+     */
+    public function getTableFields(bool $blnIncludeMeta = false): array
+    {
+        return $blnIncludeMeta
+            ? [...self::TEXT_TABLE_FIELDS, ...self::META_TABLE_FIELDS]
+            : self::TEXT_TABLE_FIELDS;
+    }
+
+    /**
+     * Known unsupported Contao modules (kept for backwards compatibility).
+     */
+    public function getUnsupportedModules(): array
+    {
+        return [];
+    }
+
+    /**
+     * Whether unpublished content should be shown (front end preview).
+     */
+    public function isPreviewMode(): bool
+    {
+        return $this->tokenChecker->isPreviewMode();
+    }
+
+    /**
+     * Find the localization row of a page.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findLocalization(int $pageId, string $language, bool $publishedOnly = true): array|null
+    {
+        $key = $pageId.'|'.$language.'|'.(int) $publishedOnly;
+
+        if (!\array_key_exists($key, $this->localizationCache)) {
+            $sql = 'SELECT * FROM tl_page_i18nl10n WHERE pid = ? AND language = ?';
+
+            if ($publishedOnly) {
+                $sql .= ' AND '.$this->getPublishedCondition();
+            }
+
+            $row = $this->connection->fetchAssociative($sql.' LIMIT 1', [$pageId, $language]);
+            $this->localizationCache[$key] = false !== $row ? $row : null;
         }
 
-        return $fields;
+        return $this->localizationCache[$key];
     }
 
     /**
-     * Create instance of i18nl10n class
-     *
-     * @return I18nl10n
+     * Get the localized alias of a page or null if there is none.
      */
-    public static function getInstance()
+    public function findLocalizedAlias(int $pageId, string $language): string|null
     {
-        if (is_null(static::$instance)) {
-            static::$instance = new I18nl10n();
-        }
+        $row = $this->findLocalization($pageId, $language, !$this->isPreviewMode());
 
-        return static::$instance;
+        return $row && '' !== (string) $row['alias'] ? (string) $row['alias'] : null;
     }
 
     /**
-     * Get unsupported Contao modules
-     *
-     * @return array
+     * Get the SQL condition for published localizations.
      */
-    public function getUnsupportedModules()
+    public function getPublishedCondition(string $tableAlias = ''): string
     {
-        return $this->unsupportedModules;
+        $prefix = '' !== $tableAlias ? $tableAlias.'.' : '';
+        $time = time();
+
+        return "({$prefix}start = '' OR {$prefix}start <= $time) AND ({$prefix}stop = '' OR {$prefix}stop > $time) AND {$prefix}i18nl10n_published = '1'";
     }
 
     /**
-     * Get first published sub page for given l10n id and language
-     *
-     * @param   Integer $intId
-     * @param   String  $strLang
-     *
-     * @return \Contao\PageModel|null
+     * Get first published localization for given page id and language.
      */
-    public function findL10nWithDetails($intId, $strLang)
+    public function findL10nWithDetails(int|string $intId, string $strLang): PageModel|null
     {
-        // Get page by id
-        $objCurrentPage = \PageModel::findWithDetails($intId);
+        $page = PageModel::findWithDetails($intId);
 
-        // Get localization
-        return $this->findPublishedL10nPage($objCurrentPage, $strLang, false);
-    }
-
-    /**
-     * Find localized page for given page object and replace string values
-     *
-     * @param \PageModel    $objPage
-     * @param String        [$strLang]              Search for a specific language
-     * @param bool          [$blnTranslateOnly]     Get only translation. If false meta data will also be modified.
-     *
-     * @return object|null
-     */
-    public function findPublishedL10nPage($objPage, $strLang = null, $blnReplaceMetaFields = false)
-    {
-        // If no page alias is defined, don't continue
-        if (empty($objPage->alias)) {
-            return $objPage;
-        }
-
-        // Get to be replaced fields
-        $fields = $this->getTableFields($blnReplaceMetaFields);
-
-        $sqlPublishedCondition = BE_USER_LOGGED_IN
-            ? '' :
-            "AND (start='' OR start < {$this->time}) AND (stop='' OR stop > {$this->time}) AND i18nl10n_published = 1";
-
-        // Add identification fields and combine sql
-        $sql = '
-            SELECT
-                pid AS l10nPid,
-                alias AS l10nAlias, '
-                . implode(',', $fields) . "
-            FROM
-                tl_page_i18nl10n
-            WHERE
-                pid IN(?,?,?)
-                AND language = ? $sqlPublishedCondition
-            ORDER BY "
-               . $this->Database->findInSet('pid', array($objPage->id, $objPage->pid, $objPage->rootId))
-        ;
-
-        // Fetch related pages
-        $arrL10nRelatedPages = $this->Database
-            ->prepare($sql)
-            ->execute($objPage->id, $objPage->pid, $objPage->rootId, $strLang ?: $GLOBALS['TL_LANGUAGE'])
-            ->fetchAllassoc();
-
-        // Fetch main page of page branch
-        $arrL10nMainPage = $this->Database
-            ->prepare('
-                SELECT pid AS l10nPid, alias AS l10nAlias, ' . implode(',', $fields) . '
-                FROM tl_page_i18nl10n
-                WHERE pid = (SELECT id FROM tl_page WHERE pid = ? AND alias = ?) AND language = ?')
-            ->limit(1)
-            ->execute($objPage->rootId, $objPage->alias, $strLang ?: $GLOBALS['TL_LANGUAGE'])
-            ->fetchAssoc();
-
-
-        $arrL10nPage = $arrL10nRelatedPages[0];
-        $arrL10nParentPage = $arrL10nRelatedPages[1];
-        // Use parent page as root if no root page:
-        $arrL10nRootPage = $arrL10nRelatedPages[2] ?: $arrL10nRelatedPages[1];
-
-        // If fallback and localization are not published, return null
-        if (!$objPage->i18nl10n_published && $arrL10nPage['l10nPid'] !== $objPage->id) {
+        if (null === $page) {
             return null;
         }
 
-		
-		
-        // Replace page information only if current page exists
-        if ($arrL10nPage['l10nPid'] === $objPage->id) {
-            // Replace current page information
-            foreach ($fields as $field) {
-                if ($arrL10nPage[$field]) {
-                    $objPage->{$field} = $arrL10nPage[$field];
-                } elseif ($field === 'pageTitle') { // If empty pageTitle use title
-                    $objPage->{$field} = $arrL10nPage['title'];
-                }
-            }
-			
-			// was missing, very important part :/
-			$objPage->alias = $arrL10nPage['l10nAlias'];
-			
-			
-            // Replace parent page information
-            if ($arrL10nParentPage['l10nPid'] === $objPage->pid) {
-                $objPage->parentAlias = $arrL10nParentPage['l10nAlias'];
-                $objPage->parentTitle = $arrL10nParentPage['title'];
-                $objPage->parentPageTitle = $arrL10nParentPage['pageTitle'] ?: $arrL10nParentPage['title'];
+        return $this->findPublishedL10nPage($page->cloneDetached(), $strLang);
+    }
+
+    /**
+     * Find the localization for a given page and replace its text values.
+     *
+     * The given model is changed. Pass a detached clone if the original values
+     * are still needed elsewhere.
+     *
+     * Returns null if neither the localization nor the fallback page is published.
+     */
+    public function findPublishedL10nPage(PageModel $objPage, string|null $strLang = null, bool $blnReplaceMetaFields = false): PageModel|null
+    {
+        $strLang ??= $GLOBALS['TL_LANGUAGE'] ?? null;
+
+        if (!$strLang) {
+            return $objPage;
+        }
+
+        $objPage->loadDetails();
+
+        // The default language is never localized
+        if ($strLang === $objPage->rootLanguage) {
+            return $objPage;
+        }
+
+        $row = $this->findLocalization((int) $objPage->id, $strLang, !$this->isPreviewMode());
+
+        if (null === $row) {
+            // If neither the fallback nor a localization is published, give up
+            if (!$objPage->i18nl10n_published && !$this->isPreviewMode()) {
+                return null;
             }
 
-            if (!empty($arrL10nMainPage)) {
-                $objPage->mainAlias = $arrL10nMainPage['l10nAlias'];
-                $objPage->mainTitle = $arrL10nParentPage['title'];
-                $objPage->mainPageTitle = $arrL10nParentPage['pageTitle'] ?: $arrL10nParentPage['title'];
-            }
-
-            // replace root page information
-            if ($arrL10nRootPage['l10nPid'] === $objPage->rootId) {
-                $objPage->rootAlias = $arrL10nRootPage['l10nAlias'];
-                $objPage->rootTitle = $arrL10nRootPage['title'];
-                $objPage->rootPageTitle = $arrL10nRootPage['pageTitle'] ?: $arrL10nRootPage['title'];
-
-                // Language was not replaced since this removes the options from language select
-            }
-        } else {
-            // else at least keep current language to prevent language change and set flag
-            $objPage->language            = $GLOBALS['TL_LANGUAGE'];
+            // Keep the current language and flag the fallback
+            $objPage->language = $strLang;
             $objPage->useFallbackLanguage = true;
+
+            return $objPage;
+        }
+
+        foreach ($this->getTableFields($blnReplaceMetaFields) as $field) {
+            if ('' !== (string) ($row[$field] ?? '')) {
+                $objPage->{$field} = $row[$field];
+            } elseif ('pageTitle' === $field) {
+                // If the page title is empty, use the title
+                $objPage->pageTitle = $row['title'];
+            }
+        }
+
+        $objPage->language = $strLang;
+        $objPage->l10nAlias = $row['alias'];
+        $objPage->useFallbackLanguage = false;
+
+        // Replace the parent page information
+        if ($objPage->pid && ($parent = $this->findLocalization((int) $objPage->pid, $strLang, !$this->isPreviewMode()))) {
+            $objPage->parentAlias = $parent['alias'];
+            $objPage->parentTitle = $parent['title'];
+            $objPage->parentPageTitle = $parent['pageTitle'] ?: $parent['title'];
+        }
+
+        // Replace the main page information
+        if ($objPage->mainId && ($main = $this->findLocalization((int) $objPage->mainId, $strLang, !$this->isPreviewMode()))) {
+            $objPage->mainAlias = $main['alias'];
+            $objPage->mainTitle = $main['title'];
+            $objPage->mainPageTitle = $main['pageTitle'] ?: $main['title'];
+        }
+
+        // Replace the root page information (the root language is kept on purpose)
+        if ($objPage->rootId && ($root = $this->findLocalization((int) $objPage->rootId, $strLang, !$this->isPreviewMode()))) {
+            $objPage->rootTitle = $root['title'];
+            $objPage->rootPageTitle = $root['pageTitle'] ?: $root['title'];
         }
 
         return $objPage;
     }
 
     /**
-     * Get language definition for given page id and table
-     *
-     * @param   Integer     $intId
-     * @param   String      $strTable
-     * @param   Boolean     [$blnForCurrentUserOnly]  Get only languages for current BE users permission
-     *
-     * @return array
+     * Get language definition for given page id and table.
      */
-    public function getLanguagesByPageId($intId, $strTable, $blnForCurrentUserOnly = false)
+    public function getLanguagesByPageId(int|string $intId, string $strTable, bool $blnForCurrentUserOnly = false): array
     {
-        $intId = intval($intId);
-
-        if (in_array($strTable, array('tl_page_i18nl10n', 'tl_page'))) {
-            $rootId = $this->getRootIdByPageId($intId, $strTable);
-
-            return $this->getLanguagesByRootId($rootId, $blnForCurrentUserOnly);
+        if (!\in_array($strTable, ['tl_page_i18nl10n', 'tl_page'], true)) {
+            return [];
         }
 
-        return array();
+        $rootId = $this->getRootIdByPageId((int) $intId, $strTable);
+
+        return $rootId ? $this->getLanguagesByRootId($rootId, $blnForCurrentUserOnly) : [];
     }
 
     /**
-     * Get root page by page id and table
-     *
-     * @param   Integer     $intId
-     * @param   Integer     $strTable
-     *
-     * @return mixed|null
+     * Get the root page ID by page id and table.
      */
-    public function getRootIdByPageId($intId, $strTable)
+    public function getRootIdByPageId(int|string $intId, string $strTable): int|null
     {
-        switch ($strTable) {
-            case 'tl_page':
-                return \PageModel::findWithDetails($intId)->rootId;
+        $intId = (int) $intId;
 
-            case 'tl_page_i18nl10n':
-                $arrPage = \Database::getInstance()
-                    ->prepare('SELECT * FROM tl_page_i18nl10n WHERE id = ?')
-                    ->execute($intId)
-                    ->fetchAssoc();
-
-                return \PageModel::findWithDetails($arrPage['pid'])->rootId;
+        if ('tl_page_i18nl10n' === $strTable) {
+            $intId = (int) $this->connection->fetchOne('SELECT pid FROM tl_page_i18nl10n WHERE id = ?', [$intId]);
+        } elseif ('tl_page' !== $strTable) {
+            return null;
         }
 
-        return null;
+        $page = $intId ? PageModel::findWithDetails($intId) : null;
+
+        return $page?->rootId ? (int) $page->rootId : null;
     }
 
     /**
-     * Get language definition by root page ID
+     * Get language definition by root page ID.
      *
-     * @param   Integer $intId
-     * @param   Boolean $blnForCurrentUserOnly  Get only languages based on current be user permissions
-     *
-     * @return array
+     * @return array{rootId: int, default: string, localizations: list<string>, languages: list<string>}|array{}
      */
-    public function getLanguagesByRootId($intId, $blnForCurrentUserOnly = false)
+    public function getLanguagesByRootId(int|string $intId, bool $blnForCurrentUserOnly = false): array
     {
-        /** @var \Database\Mysqli\Result $objRootPage */
-        $objRootPage = \Database::getInstance()
-            ->prepare('SELECT * FROM tl_page WHERE id = ?')
-            ->execute($intId);
-
-        $arrLanguages = $this->mapLanguagesFromDatabaseRootPageResult($objRootPage, $blnForCurrentUserOnly);
-
-        return array_shift($arrLanguages);
-    }
-
-    /**
-     * Get languages by given or actual domain
-     *
-     * @param   String  [$strDomain]
-     *
-     * @return array
-     */
-    public function getLanguagesByDomain($strDomain = null)
-    {
-        /** @var \Database\Mysqli\Result $objRootPage */
-        $objRootPage = $this->getRootPageByDomain($strDomain);
-
-        $arrLanguages = $this->mapLanguagesFromDatabaseRootPageResult($objRootPage);
-
-        return array_shift($arrLanguages);
-    }
-
-    /**
-     * Get all available languages
-     *
-     * @param bool [$blnForCurrentUserOnly]  Only languages for current logged in user will be returned
-     * @param bool [$blnReturnFlat]          Return a flat language array
-     *
-     * @return array
-     */
-    public function getAvailableLanguages($blnForCurrentUserOnly = false, $blnReturnFlat = false)
-    {
-        // Get root pages
-        $objRootPages = $this->getAllRootPages();
-
-        // @todo: add neutral
-
-        // @todo: cache result
-
-        return $this->mapLanguagesFromDatabaseRootPageResult($objRootPages, $blnForCurrentUserOnly, $blnReturnFlat);
-    }
-
-    /**
-     * Get all root pages for current Contao setup
-     *
-     * @return \Database\Result
-     */
-    public function getAllRootPages()
-    {
-        return \Database::getInstance()->query('SELECT * FROM tl_page WHERE type = "root" AND tstamp > 0');
-    }
-
-    /**
-     * Get a root page by given or actual domain
-     *
-     * @param String    [$strDomain]    Default: null
-     *
-     * @return \Database\Result
-     */
-    public function getRootPageByDomain($strDomain = null)
-    {
-        if (empty($strDomain)) {
-            $strDomain = \Environment::get('host');
-        }
-
-        // Find page with related or global DNS
-        return \Database::getInstance()
-            ->prepare('
-            (SELECT * FROM tl_page WHERE type = "root" AND dns = ?)
-            UNION
-            (SELECT * FROM tl_page WHERE type = "root" AND dns = "")')
-            ->limit(1)
-            ->execute($strDomain);
-    }
-
-    /**
-     * Get native language names
-     *
-     * @return array
-     */
-    public function getNativeLanguageNames()
-    {
-        // Var name defined by languages.php (Don't change!)
-        $langsNative = array();
-
-        // Include languages to get $langsNative
-        include(TL_ROOT . '/vendor/contao/core-bundle/src/Resources/contao/config/languages.php');
-
-        return $langsNative;
-    }
-
-    /**
-     * Map all default and localized languages from a database result and return as array
-     *
-     * @param \Database\Mysqli\Result $objRootPage
-     * @param bool  [$blnForCurrentUserOnly]    Will only return languages for which the current user has permissions
-     * @param bool  [$blnReturnFlat]            Return a flat array with all languages
-     *
-     * @return array
-     */
-    private function mapLanguagesFromDatabaseRootPageResult(
-        $objRootPage,
-        $blnForCurrentUserOnly = false,
-        $blnReturnFlat = false
-    ) {
-        $arrLanguages = array();
-
-        if ($objRootPage->count()) {
-            if ($blnReturnFlat) {
-                // Loop domains
-                while ($objRootPage->next()) {
-                    // Add fallback language
-                    if (!$blnForCurrentUserOnly ||
-                        $this->userHasLanguagePermission($objRootPage->id, $objRootPage->language)
-                    ) {
-                        $arrLanguages[] = $objRootPage->language;
-                    }
-
-                    // Add localizations
-                    foreach ((array) \StringUtil::deserialize($objRootPage->i18nl10n_localizations) as $localization) {
-                        if (!empty($localization['language'])) {
-                            if (!$blnForCurrentUserOnly ||
-                                $this->userHasLanguagePermission($objRootPage->id, $localization['language'])
-                            ) {
-                                $arrLanguages[] = $localization['language'];
-                            }
-                        }
-                    }
-                }
-
-                // Make entries unique and sort
-                $arrLanguages = array_unique($arrLanguages);
-                asort($arrLanguages);
-            } else {
-                // Loop root pages and collect languages
-                while ($objRootPage->next()) {
-                    $strDns = $objRootPage->dns ?: '*';
-
-                    $arrLanguages[$strDns] = array
-                    (
-                        'rootId'        => $objRootPage->id,
-                        'default'       => $objRootPage->language,
-                        'localizations' => array(),
-                        'languages'     => array()
-                    );
-
-                    if (!$blnForCurrentUserOnly || $this->userHasLanguagePermission($objRootPage->id, '*')) {
-                        $arrLanguages[$strDns]['languages'][] = $objRootPage->language;
-                    }
-
-                    foreach ((array) \StringUtil::deserialize($objRootPage->i18nl10n_localizations) as $localization) {
-                        if (!empty($localization['language'])) {
-                            if (!$blnForCurrentUserOnly
-                                || $this->userHasLanguagePermission(
-                                    $objRootPage->id,
-                                    $localization['language']
-                                )
-                            ) {
-                                $arrLanguages[$strDns]['localizations'][] = $localization['language'];
-                                $arrLanguages[$strDns]['languages'][]     = $localization['language'];
-                            }
-                        }
-                    }
-
-                    // Sort alphabetically
-                    asort($arrLanguages[$strDns]['localizations']);
-                    asort($arrLanguages[$strDns]['languages']);
-                }
+        foreach ($this->getAllRootPages() as $root) {
+            if ((int) $root['id'] === (int) $intId) {
+                return $this->mapRootPage($root, $blnForCurrentUserOnly);
             }
+        }
+
+        return [];
+    }
+
+    /**
+     * Get languages by given domain (the first matching root page).
+     */
+    public function getLanguagesByDomain(string|null $strDomain = null): array
+    {
+        $strDomain ??= System::getContainer()->get('request_stack')->getCurrentRequest()?->getHost() ?? '';
+
+        $fallback = [];
+
+        foreach ($this->getAllRootPages() as $root) {
+            if ($root['dns'] === $strDomain) {
+                return $this->mapRootPage($root);
+            }
+
+            if ('' === $root['dns'] && !$fallback) {
+                $fallback = $this->mapRootPage($root);
+            }
+        }
+
+        return $fallback;
+    }
+
+    /**
+     * Get all available languages.
+     *
+     * @param bool $blnForCurrentUserOnly Only languages for current logged in user will be returned
+     * @param bool $blnReturnFlat         Return a flat language array
+     */
+    public function getAvailableLanguages(bool $blnForCurrentUserOnly = false, bool $blnReturnFlat = false): array
+    {
+        $arrLanguages = [];
+
+        foreach ($this->getAllRootPages() as $root) {
+            $mapped = $this->mapRootPage($root, $blnForCurrentUserOnly);
+
+            if ($blnReturnFlat) {
+                $arrLanguages = [...$arrLanguages, ...$mapped['languages']];
+            } else {
+                $arrLanguages[$root['dns'] ?: '*'] = $mapped;
+            }
+        }
+
+        if ($blnReturnFlat) {
+            $arrLanguages = array_values(array_unique($arrLanguages));
+            sort($arrLanguages);
         }
 
         return $arrLanguages;
     }
 
     /**
-     * Count available root pages
+     * Get the localizations of a root page as flat list of language codes.
      *
-     * @return int
+     * @return list<string>
      */
-    public function countRootPages()
+    public function getLocalizationsOfRoot(array|PageModel $root): array
     {
-        $objRootPages = $this->getAllRootPages();
+        $value = $root instanceof PageModel ? $root->i18nl10n_localizations : ($root['i18nl10n_localizations'] ?? null);
+        $languages = [];
 
-        return $objRootPages->count();
+        foreach (StringUtil::deserialize($value, true) as $localization) {
+            if (\is_array($localization) && !empty($localization['language'])) {
+                $languages[] = (string) $localization['language'];
+            }
+        }
+
+        return array_values(array_unique($languages));
     }
 
     /**
-     * Get language options for user and group permission
+     * Get all root pages of the installation.
      *
-     * @return array
+     * @return list<array<string, mixed>>
      */
-    public function getLanguageOptionsForUserOrGroup()
+    public function getAllRootPages(): array
     {
-        return $this->mapLanguageOptionsForUserOrGroup($this->getAvailableLanguages());
+        return $this->rootPages ??= $this->connection->fetchAllAssociative(
+            "SELECT * FROM tl_page WHERE type = 'root' AND tstamp > 0 ORDER BY sorting",
+        );
     }
 
     /**
-     * Get language alternatives for given tl_page id and current language
-     *
-     * @param \PageModel    $objPage
-     *
-     * @return array
+     * Count available root pages.
      */
-    public function getLanguageAlternativesByPage($objPage)
+    public function countRootPages(): int
     {
-        $fields = implode(',', $this->getTableFields(true));
-
-        return \Database::getInstance()
-            ->prepare("
-                SELECT $fields
-                FROM tl_page_i18nl10n
-                WHERE pid = ? AND i18nl10n_published = 1 AND language != ?
-                UNION
-                SELECT $fields
-                FROM tl_page
-                WHERE id = ? AND i18nl10n_published = 1 AND language != ?
-            ")
-            ->execute($objPage->id, $objPage->language, $objPage->id, $objPage->language)
-            ->fetchAllAssoc();
+        return \count($this->getAllRootPages());
     }
 
     /**
-     * Create domain related language array for user and group permission
-     *
-     * @param   array   $arrLanguages
-     *
-     * @return array
+     * Get language options for user and group permission.
      */
-    private function mapLanguageOptionsForUserOrGroup(array $arrLanguages)
+    public function getLanguageOptionsForUserOrGroup(): array
     {
-        $arrMappedLanguages = array();
+        $arrMappedLanguages = [];
 
-        // Loop Domains
-        foreach ($arrLanguages as $domain => $config) {
-            // Create Domain identifier
-            $arrDomainLanguages = array(
-                $config['rootId'] . '::*' => ''
-            );
+        foreach ($this->getAvailableLanguages() as $domain => $config) {
+            // Create domain identifier
+            $arrDomainLanguages = [$config['rootId'].'::*' => '*'];
 
-            // Loop languages
             foreach ($config['languages'] as $language) {
-                // Create unique key by combining root id and language
-                $strKey = $config['rootId'] . '::' . $language;
-
-                // Add rootId to make unique
-                $arrDomainLanguages[$strKey] = $language;
+                $arrDomainLanguages[$config['rootId'].'::'.$language] = $this->getLanguageName($language).' ['.$language.']';
             }
 
             $arrMappedLanguages[$domain] = $arrDomainLanguages;
@@ -562,18 +409,145 @@ class I18nl10n extends \Controller
     }
 
     /**
-     * Check if a user has permission to handle given language by root id
+     * Get the published language alternatives of a page (excluding its current language).
      *
-     * @param   Integer $intRootPageId
-     * @param   String  $strLanguage
-     *
-     * @return bool
+     * @return list<array<string, mixed>>
      */
-    private function userHasLanguagePermission($intRootPageId, $strLanguage)
+    public function getLanguageAlternativesByPage(PageModel $objPage): array
     {
-        $arrUserData = \BackendUser::getInstance()->getData();
+        $objPage->loadDetails();
 
-        return intval($arrUserData['admin']) === 1 ||
-            in_array($intRootPageId . '::' . $strLanguage, (array) $arrUserData['i18nl10n_languages']);
+        $alternatives = [];
+        $current = (string) $objPage->language;
+        $preview = $this->isPreviewMode();
+
+        // The default language
+        if ($current !== $objPage->rootLanguage && ($objPage->i18nl10n_published || $preview)) {
+            $alternatives[] = ['pid' => (int) $objPage->id, 'language' => $objPage->rootLanguage, 'isDefault' => true];
+        }
+
+        $root = $this->getLanguagesByRootId((int) $objPage->rootId);
+
+        foreach ($root['localizations'] ?? [] as $language) {
+            if ($language === $current) {
+                continue;
+            }
+
+            if ($row = $this->findLocalization((int) $objPage->id, $language, !$preview)) {
+                $alternatives[] = [...$row, 'isDefault' => false];
+            }
+        }
+
+        return $alternatives;
+    }
+
+    /**
+     * Get the display names of the given languages in their own language.
+     *
+     * @param list<string>|null $languages
+     *
+     * @return array<string, string>
+     */
+    public function getNativeLanguageNames(array|null $languages = null): array
+    {
+        $languages ??= $this->getAvailableLanguages(false, true);
+        $names = [];
+
+        foreach ($languages as $language) {
+            $names[$language] = $this->locales->getDisplayNames([$language], $language)[$language] ?? $language;
+        }
+
+        return $names;
+    }
+
+    /**
+     * Get the display name of a language in the current back end/front end language.
+     */
+    public function getLanguageName(string $language): string
+    {
+        if ('' === $language) {
+            return '';
+        }
+
+        return $this->locales->getDisplayNames([$language])[$language] ?? $language;
+    }
+
+    /**
+     * Get the back end user if there is one.
+     */
+    public function getBackendUser(): BackendUser|null
+    {
+        $user = $this->security->getUser();
+
+        return $user instanceof BackendUser ? $user : null;
+    }
+
+    /**
+     * Check if the current back end user may handle the given language of a root page.
+     */
+    public function userHasLanguagePermission(int|string $intRootPageId, string $strLanguage): bool
+    {
+        $user = $this->getBackendUser();
+
+        if (null === $user) {
+            return false;
+        }
+
+        return $user->isAdmin
+            || \in_array($intRootPageId.'::'.$strLanguage, StringUtil::deserialize($user->i18nl10n_languages, true), true);
+    }
+
+    /**
+     * Get the IDs of all pages (including the root page itself) of a root page.
+     *
+     * @return list<int>
+     */
+    public function getPageIdsOfRoot(int $rootId): array
+    {
+        $ids = [$rootId];
+        $pids = [$rootId];
+
+        while ($pids) {
+            $pids = array_map('intval', $this->connection->fetchFirstColumn(
+                'SELECT id FROM tl_page WHERE pid IN (?)',
+                [$pids],
+                [ArrayParameterType::INTEGER],
+            ));
+
+            $ids = [...$ids, ...$pids];
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Map a root page row to the language definition array.
+     */
+    private function mapRootPage(array $root, bool $blnForCurrentUserOnly = false): array
+    {
+        $languages = [
+            'rootId' => (int) $root['id'],
+            'default' => (string) $root['language'],
+            'localizations' => [],
+            'languages' => [],
+        ];
+
+        if (!$blnForCurrentUserOnly || $this->userHasLanguagePermission($root['id'], (string) $root['language'])) {
+            $languages['languages'][] = (string) $root['language'];
+        }
+
+        foreach ($this->getLocalizationsOfRoot($root) as $localization) {
+            if ($blnForCurrentUserOnly && !$this->userHasLanguagePermission($root['id'], $localization)) {
+                continue;
+            }
+
+            $languages['localizations'][] = $localization;
+            $languages['languages'][] = $localization;
+        }
+
+        sort($languages['localizations']);
+        sort($languages['languages']);
+
+        return $languages;
     }
 }

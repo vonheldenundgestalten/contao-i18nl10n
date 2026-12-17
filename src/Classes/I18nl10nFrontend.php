@@ -1,10 +1,12 @@
 <?php
+
+declare(strict_types=1);
+
 /**
  * i18nl10n Contao Module
  *
  * The i18nl10n module for Contao allows you to manage multilingual content
  * on the element level rather than with page trees.
- *
  *
  * @copyright   Copyright (c) 2014-2015 Verstärker, Patric Eberle
  * @author      Patric Eberle <line-in@derverstaerker.ch>
@@ -14,151 +16,89 @@
 
 namespace Verstaerker\I18nl10nBundle\Classes;
 
+use Contao\CoreBundle\InsertTag\InsertTagParser;
+use Contao\PageModel;
+use Contao\StringUtil;
+use Contao\System;
+
 /**
- * Class I18nl10nFrontend
- * Common frontend functions go here
+ * Translates navigation items.
  *
- * @package    Controller
+ * Used by the nav_i18nl10n and nav_l10n templates. The URLs of the items are
+ * already localized by the router, so only the labels have to be replaced.
  */
-class I18nl10nFrontend extends \Controller
+class I18nl10nFrontend
 {
     /**
-     * Load database object
+     * Replace title and pageTitle with translated equivalents and keep
+     * untranslated items.
      */
-    protected function __construct()
+    public function l10nNavItems(array $items): array
     {
-        // Import database instance
-        $this->import('Database');
-
-        parent::__construct();
+        return $this->i18nl10nNavItems($items, true);
     }
 
     /**
-     * Replace title and pageTitle with translated equivalents
-     * just before display them as menu. Also set visible elements.
+     * Replace title and pageTitle with translated equivalents.
      *
-     * @param   array   $items
-     * @return  array
+     * @param bool $blnUseFallback Keep the original item if no translation is found
      */
-    public function l10nNavItems(array $items)
+    public function i18nl10nNavItems(array $items, bool $blnUseFallback = false): array
     {
-        return self::i18nl10nNavItems($items, true);
-    }
-
-    /**
-     * Replace title and pageTitle with translated equivalents
-     * just before display them as menu.
-     *
-     * @param   array   $items              The menu items on the current menu level
-     * @param   Bool    [$blnUseFallback]   Keep original item if no translation found
-     * @return  array   $i18n_items
-     *
-     * @todo    Refactor usage of generateFrontendUrl()
-     */
-    public function i18nl10nNavItems(array $items, $blnUseFallback = false)
-    {
-        if (empty($items)) {
-            return false;
+        if (!$items) {
+            return [];
         }
 
-        /**
-         * Info:
-         * Be aware that Contao 3.4.0 supports 'isActive' only for start pages
-         * with the alias 'index'. See ticket #7562 (https://github.com/contao/core/issues/7562)
-         */
+        $page = $GLOBALS['objPage'] ?? null;
 
-        $arrLanguages = I18nl10n::getInstance()->getLanguagesByDomain();
-
-        //get item ids
-        $item_ids = array();
-
-        foreach ($items as $row) {
-            $item_ids[] = $row['id'];
+        if (!$page instanceof PageModel) {
+            return $items;
         }
 
-        $arrI18nItems = array();
+        /** @var I18nl10n $i18nl10n */
+        $i18nl10n = System::getContainer()->get('verstaerker_i18nl10n.i18nl10n');
+        $language = (string) $page->language;
+        $preview = $i18nl10n->isPreviewMode();
+        $result = [];
 
-        if ($GLOBALS['TL_LANGUAGE'] !== $arrLanguages['default']) {
-            $time = time();
-            $fields = 'alias,pid,title,pageTitle,description,url,language';
-            $sqlPublishedCondition = $blnUseFallback || BE_USER_LOGGED_IN
-                ? ''
-                : " AND (start='' OR start < $time) AND (stop='' OR stop > $time) AND i18nl10n_published = 1 ";
-
-            $sql = "
-                SELECT $fields
-                FROM tl_page_i18nl10n
-                WHERE
-                    " . $this->Database->findInSet('pid', $item_ids) . '
-                    AND language = ?
-                    ' . $sqlPublishedCondition;
-
-            $arrLocalizedPages = $this->Database
-                ->prepare($sql)
-                ->limit(1000)
-                ->execute($GLOBALS['TL_LANGUAGE'])
-                ->fetchAllassoc();
-
+        // Default language: only show items that are published in the default language
+        if ($language === $page->rootLanguage) {
             foreach ($items as $item) {
-                $foundItem = false;
-
-                foreach ($arrLocalizedPages as $row) {
-                    // Update navigation items with localization values
-                    if ($row['pid'] === $item['id']) {
-                        $foundItem = true;
-                        $alias = $row['alias'] ?: $item['alias'];
-
-                        $item['alias']  = $alias;
-                        $row['alias']   = $alias;
-                        $item['language'] = $row['language'];
-
-                        switch ($item['type']) {
-                            case 'forward':
-                                $intForwardId = $item['jumpTo'] ?: \PageModel::findFirstPublishedByPid($item['id'])
-                                    ->current()->id;
-
-                                $arrPage = \PageModel::findWithDetails($intForwardId)->row();
-
-                                $item['href']       = $this->generateFrontendUrl($arrPage);
-                                break;
-
-                            case 'redirect':
-                                if ($row['url']) {
-                                    $item['href'] = $row['url'];
-                                }
-                                break;
-
-                            default:
-                                $item['href'] = $this->generateFrontendUrl($item);
-                                break;
-                        }
-
-                        $item['pageTitle'] = specialchars($row['pageTitle'], true);
-                        $item['title'] = specialchars($row['title'], true);
-                        $item['link'] = $item['title'];
-                        $item['description'] = str_replace(
-                            array('\n', '\r'),
-                            array(' ', ''),
-                            specialchars($row['description'])
-                        );
-
-                        array_push($arrI18nItems, $item);
-                    }
-                }
-
-                if ($blnUseFallback && !$foundItem) {
-                    array_push($arrI18nItems, $item);
-                }
-            }
-        } else {
-            foreach ($items as $item) {
-                if (!$blnUseFallback && $item['i18nl10n_published'] == '') {
+                if (!$blnUseFallback && !$preview && empty($item['i18nl10n_published'])) {
                     continue;
                 }
-                array_push($arrI18nItems, $item);
+
+                $result[] = $item;
             }
+
+            return $result;
         }
 
-        return $arrI18nItems;
+        foreach ($items as $item) {
+            $row = isset($item['id']) ? $i18nl10n->findLocalization((int) $item['id'], $language, !$blnUseFallback && !$preview) : null;
+
+            if (null === $row) {
+                if ($blnUseFallback) {
+                    $result[] = $item;
+                }
+
+                continue;
+            }
+
+            if ('redirect' === ($item['type'] ?? null) && $row['url']) {
+                $item['href'] = StringUtil::specialchars(System::getContainer()->get(InsertTagParser::class)->replaceInline((string) $row['url']));
+            }
+
+            $item['alias'] = $row['alias'] ?: ($item['alias'] ?? '');
+            $item['language'] = $row['language'];
+            $item['title'] = StringUtil::specialchars($row['title'], true);
+            $item['pageTitle'] = StringUtil::specialchars($row['pageTitle'] ?: $row['title'], true);
+            $item['link'] = $row['title'];
+            $item['description'] = str_replace(["\n", "\r"], [' ', ''], (string) $row['description']);
+
+            $result[] = $item;
+        }
+
+        return $result;
     }
 }

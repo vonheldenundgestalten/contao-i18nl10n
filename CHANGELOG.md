@@ -1,6 +1,24 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [3.0.0] - Unreleased
+### Changed
+- Requires Contao 5.7 and PHP 8.3.
+- Localized URLs are generated and matched by the Contao routing (page registry, route provider and URL generator decorators) for all three URL modes (parameter, alias and url).
+- A request for "/" is redirected to the best matching localization based on the Accept-Language header of the browser (configurable with `verstaerker_i18nl10n.browser_language_redirect`).
+- Language permissions are checked by security voters for pages, localizations and content elements.
+- Hooks and callbacks are registered as services, the bundle uses the Contao 5 directory structure.
+- The localizations field uses the core rowWizard instead of the MultiColumnWizard.
+- The insert tag `{{i18nl10n::link::ID}}` is an insert tag service.
+
+### Added
+- `hreflang` alternate links for the published languages of a page.
+- Localized URLs in the sitemap.
+
+### Removed
+- The custom regular page type and the `i18nl10n.js` front end script.
+- The removed Contao 4 hooks (`getPageIdFromUrl`, `getRootPageFromUrl`, `generateFrontendUrl`, `getSearchablePages`).
+
 ## [Unreleased]
 - Switch to "ISO 3166-1 alpha-2" (regional language codes, e.g. de_AT)
 - New Sitemap Module

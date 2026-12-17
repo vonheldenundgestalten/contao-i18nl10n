@@ -1,12 +1,6 @@
 <?php
 
-/*
- * This file is part of Contao.
- *
- * Copyright (c) 2005-2017 Leo Feyer
- *
- * @license LGPL-3.0+
- */
+declare(strict_types=1);
 
 namespace Verstaerker\I18nl10nBundle\DependencyInjection;
 
@@ -22,16 +16,18 @@ use Symfony\Component\DependencyInjection\Loader\YamlFileLoader;
  */
 class VerstaerkerI18nl10nExtension extends Extension
 {
-    /**
-     * {@inheritdoc}
-     */
-    public function load(array $mergedConfig, ContainerBuilder $container)
+    public function load(array $configs, ContainerBuilder $container): void
     {
-        $loader = new YamlFileLoader(
-            $container,
-            new FileLocator(__DIR__.'/../Resources/config')
-        );
+        $config = $this->processConfiguration(new Configuration(), $configs);
 
-        $loader->load('services.yml');
+        $container->setParameter('verstaerker_i18nl10n.browser_language_redirect', $config['browser_language_redirect']);
+
+        $loader = new YamlFileLoader($container, new FileLocator(__DIR__.'/../../config'));
+        $loader->load('services.yaml');
+    }
+
+    public function getAlias(): string
+    {
+        return 'verstaerker_i18nl10n';
     }
 }

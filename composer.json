@@ -1,13 +1,12 @@
 {
   "name": "magmell-agentur/contao-i18nl10n",
-  "type":"contao-bundle",
+  "type": "contao-bundle",
   "description": "The simplest way to create and manage multi-language sites with Contao.",
   "keywords": [
     "Language",
     "Multilingual",
     "I18N",
     "L10N",
-    "Isotope",
     "Translation"
   ],
   "homepage": "http://www.exploreimpact.de",
@@ -32,44 +31,38 @@
       "role": "Developer"
     }
   ],
-  "repositories": {
-    "exim/svg-build-image": {
-      "type": "vcs",
-      "url": "git@bitbucket.org:exploreimpact/svg-build-image.git"
-    }
-  },
   "require": {
-    "php": "^5.6|^7.0",
-    "contao/core-bundle": "^4.4",
-    "contao-community-alliance/composer-plugin": "*",
-    "menatwork/contao-multicolumnwizard": "^3.3.12"
+    "php": "^8.3",
+    "contao/core-bundle": "^5.7",
+    "doctrine/dbal": "^3.6 || ^4.0",
+    "symfony/config": "^7.0",
+    "symfony/dependency-injection": "^7.0",
+    "symfony/event-dispatcher": "^7.0",
+    "symfony/http-foundation": "^7.0",
+    "symfony/http-kernel": "^7.0",
+    "symfony/routing": "^7.0",
+    "symfony/security-core": "^7.0",
+    "symfony-cmf/routing": "^3.0"
   },
   "require-dev": {
-    "contao/manager-plugin": "^2.0",
-    "exim/svg-build-image": "dev-master",
-    "codeception/codeception": "*",
-    "phpmd/phpmd": "^2.2",
-    "squizlabs/php_codesniffer": "^2.3",
-    "sebastian/phpcpd": "^2.0",
-    "phploc/phploc": "^4.0",
-    "pdepend/pdepend": "^2.1",
-    "theseer/phpdox": "0.8.1.1"
+    "contao/manager-plugin": "^2.13"
   },
-  "autoload":{
+  "conflict": {
+    "contao/manager-plugin": "<2.13"
+  },
+  "autoload": {
     "psr-4": {
       "Verstaerker\\I18nl10nBundle\\": "src/"
-    },
-    "classmap": [
-      "src/Resources/contao/"
-    ],
-    "exclude-from-classmap": [
-      "src/Resources/contao/config/",
-      "src/Resources/contao/dca/",
-      "src/Resources/contao/languages/",
-      "src/Resources/contao/templates/"
-    ]
+    }
   },
-  "extra":{
+  "extra": {
     "contao-manager-plugin": "Verstaerker\\I18nl10nBundle\\ContaoManager\\Plugin"
+  },
+  "config": {
+    "allow-plugins": {
+      "contao-components/installer": true,
+      "contao/manager-plugin": true,
+      "php-http/discovery": true
+    }
   }
 }

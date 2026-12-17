@@ -1,0 +1,59 @@
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    Verstaerker\I18nl10nBundle\:
+        resource: ../src/
+        exclude:
+            - ../src/ContaoManager/
+            - ../src/DependencyInjection/
+            - ../src/EventListener/DataContainer/I18nl10nLabelCallback.php
+            - ../src/Classes/I18nl10nFrontend.php
+            - ../src/Module/
+            - ../src/Widget/
+            - ../src/VerstaerkerI18nl10nBundle.php
+
+    # Accessed via System::getContainer() in legacy code and templates
+    Verstaerker\I18nl10nBundle\Classes\I18nl10n:
+        public: true
+
+    verstaerker_i18nl10n.i18nl10n:
+        alias: Verstaerker\I18nl10nBundle\Classes\I18nl10n
+        public: true
+
+    verstaerker_i18nl10n.routing.url_generator:
+        alias: Verstaerker\I18nl10nBundle\Routing\I18nl10nUrlGenerator
+        public: true
+
+    # Back end "key" callbacks are loaded with System::importStatic()
+    Verstaerker\I18nl10nBundle\Backend\LocalizeAllController:
+        public: true
+
+    Verstaerker\I18nl10nBundle\Routing\I18nl10nPageRegistry:
+        decorates: contao.routing.page_registry
+        arguments:
+            $inner: '@.inner'
+
+    Verstaerker\I18nl10nBundle\Routing\I18nl10nRouteProvider:
+        decorates: contao.routing.route_provider
+        arguments:
+            $inner: '@.inner'
+            $browserLanguageRedirect: '%verstaerker_i18nl10n.browser_language_redirect%'
+
+    Verstaerker\I18nl10nBundle\Routing\I18nl10nPageUrlGenerator:
+        decorates: contao.routing.page_url_generator
+        arguments:
+            $inner: '@.inner'
+
+    Verstaerker\I18nl10nBundle\Routing\I18nl10nUrlGenerator:
+        arguments:
+            $router: '@router'
+
+    Verstaerker\I18nl10nBundle\EventListener\SitemapListener:
+        arguments:
+            $router: '@router'
+
+    Verstaerker\I18nl10nBundle\EventListener\LocalizePageListener:
+        arguments:
+            $browserLanguageRedirect: '%verstaerker_i18nl10n.browser_language_redirect%'
