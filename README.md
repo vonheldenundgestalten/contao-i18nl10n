@@ -3,8 +3,8 @@
 
 ![build status](status.svg)
 [![Contao 4 compatible](https://img.shields.io/badge/Contao%205.7-compatible-orange.svg?style=flat-square&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz48IURPQ1RZUEUgc3ZnIFBVQkxJQyAiLS8vVzNDLy9EVEQgU1ZHIDEuMS8vRU4iICJodHRwOi8vd3d3LnczLm9yZy9HcmFwaGljcy9TVkcvMS4xL0RURC9zdmcxMS5kdGQiPjxzdmcgdmVyc2lvbj0iMS4xIiBpZD0iRWJlbmVfMSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB4bWxuczp4bGluaz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94bGluayIgeD0iMHB4IiB5PSIwcHgiIHdpZHRoPSIxNHB4IiBoZWlnaHQ9IjEyLjIzcHgiIHZpZXdCb3g9IjI0LjExNiAyMS4wNDMgMTQgMTIuMjMiIGVuYWJsZS1iYWNrZ3JvdW5kPSJuZXcgMjQuMTE2IDIxLjA0MyAxNCAxMi4yMyIgeG1sOnNwYWNlPSJwcmVzZXJ2ZSI%2BPHBhdGggZmlsbD0iI0ZGRkZGRiIgZD0iTTI1LjA0MiwyMS4wNDNjLTAuNTExLDAtMC45MjUsMC40MTQtMC45MjYsMC45MjR2MTAuMzgxYzAuMDAxLDAuNTExLDAuNDE2LDAuOTI1LDAuOTI2LDAuOTI1SDM3LjE5YzAuNTA5LDAsMC45MjMtMC40MTEsMC45MjYtMC45MjFWMjEuOTY4YzAtMC41MTEtMC40MTUtMC45MjUtMC45MjYtMC45MjRIMjUuMDQyeiIvPjxwYXRoIGZpbGw9IiNGNDdDMDAiIGQ9Ik0yNS4zNjEsMjguNDZjMC4zOTIsMS44MjMsMC43MTgsMy41NiwxLjg2LDQuODFoLTIuMTc5Yy0wLjUwOSwwLTAuOTIzLTAuNDExLTAuOTI2LTAuOTIxVjIxLjk2OGMwLjAwMS0wLjUxMSwwLjQxNi0wLjkyNCwwLjkyNi0wLjkyNGgxLjU3NGMtMC4zODQsMC4zNS0wLjcyMSwwLjc0OC0xLjAwMiwxLjE4NEMyNC4zNjksMjQuMTM2LDI0Ljg4MSwyNi4yMTcsMjUuMzYxLDI4LjQ2eiBNMzcuMTksMjEuMDQzaC0yLjQ3YzAuNTg0LDAuNTg1LDEuMDc4LDEuMzQyLDEuNDUsMi4yODRsLTMuNzU1LDAuNzkyYy0wLjQxMi0wLjc4OS0xLjAzNy0xLjQ0NS0yLjI2MS0xLjE4N2MtMC42NzUsMC4xNDMtMS4xMjMsMC41MjEtMS4zMjEsMC45MzZjLTAuMjQ0LDAuNTExLTAuMzY0LDEuMDg0LDAuMjE5LDMuODA4YzAuNTgzLDIuNzI0LDAuOTI3LDMuMTk4LDEuMzU4LDMuNTY2YzAuMzUxLDAuMjk4LDAuOTE2LDAuNDY0LDEuNTkxLDAuMzIxYzEuMjI1LTAuMjU4LDEuNTI2LTEuMTEsMS41OC0xLjk5N2wzLjc1NS0wLjc5M2MwLjA4OCwxLjk0Mi0wLjUxMywzLjQ0OS0xLjU3NCw0LjQ5MWgxLjQyOGMwLjUwOSwwLDAuOTIzLTAuNDExLDAuOTI2LTAuOTIxVjIxLjk2OEMzOC4xMTYsMjEuNDU2LDM3LjcwMSwyMS4wNDMsMzcuMTksMjEuMDQzeiIvPjwvc3ZnPg%3D%3D)](https://contao.org/)
-[![packagist](https://img.shields.io/packagist/vpre/exploreimpact/contao-i18nl10n.svg?style=flat-square)](https://packagist.org/packages/exploreimpact/contao-i18nl10n)
-[![packagist](https://img.shields.io/packagist/v/exploreimpact/contao-i18nl10n.svg?style=flat-square)](https://packagist.org/packages/exploreimpact/contao-i18nl10n)
+[![packagist](https://img.shields.io/packagist/vpre/vonheldenundgestalten/contao-i18nl10n.svg?style=flat-square)](https://packagist.org/packages/vonheldenundgestalten/contao-i18nl10n)
+[![packagist](https://img.shields.io/packagist/v/vonheldenundgestalten/contao-i18nl10n.svg?style=flat-square)](https://packagist.org/packages/vonheldenundgestalten/contao-i18nl10n)
 [![License](https://img.shields.io/badge/License-LGPL%20v3-blue.svg?style=flat-square)](http://www.gnu.org/licenses/lgpl-3.0)
 
 **Warning: This Extension is in beta status. DO NOT USE IT ON ANY PRODUCTIVE ENVIRONMENT!**
@@ -39,7 +39,7 @@ Contao 4 is supported by the 2.x versions of this extension.
 
 ### 1. Install package
 ```sh
-$ composer require magmell-agentur/contao-i18nl10n
+$ composer require vonheldenundgestalten/contao-i18nl10n
 ```
 
 ### 2. Update database
@@ -76,6 +76,13 @@ elements. Administrators can always edit every language.
 
 
 ## Upgrading from version 2 (Contao 4)
+* The package was renamed from `magmell-agentur/contao-i18nl10n` to
+  `vonheldenundgestalten/contao-i18nl10n`. Replace it in your `composer.json`:
+  `composer remove magmell-agentur/contao-i18nl10n` and
+  `composer require vonheldenundgestalten/contao-i18nl10n`. The PHP namespace
+  (`Verstaerker\I18nl10nBundle`), the asset path
+  (`bundles/verstaerkeri18nl10n`) and the configuration key
+  (`verstaerker_i18nl10n`) are unchanged.
 * The settings, the pages, the localizations and the language of the content
   elements are kept, run `contao:migrate` after the update.
 * The `i18nl10n_localizations` field now uses the core `rowWizard` widget, the

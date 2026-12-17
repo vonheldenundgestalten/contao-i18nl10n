@@ -1,5 +1,5 @@
 {
-  "name": "magmell-agentur/contao-i18nl10n",
+  "name": "vonheldenundgestalten/contao-i18nl10n",
   "type": "contao-bundle",
   "description": "The simplest way to create and manage multi-language sites with Contao.",
   "keywords": [
@@ -46,6 +46,9 @@
   },
   "require-dev": {
     "contao/manager-plugin": "^2.13"
+  },
+  "replace": {
+    "magmell-agentur/contao-i18nl10n": "self.version"
   },
   "conflict": {
     "contao/manager-plugin": "<2.13"

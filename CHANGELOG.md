@@ -3,6 +3,7 @@ All notable changes to this project will be documented in this file.
 
 ## [3.0.0] - Unreleased
 ### Changed
+- Renamed the package to `vonheldenundgestalten/contao-i18nl10n` (replaces `magmell-agentur/contao-i18nl10n`). The PHP namespace is unchanged.
 - Requires Contao 5.7 and PHP 8.3.
 - Localized URLs are generated and matched by the Contao routing (page registry, route provider and URL generator decorators) for all three URL modes (parameter, alias and url).
 - A request for "/" is redirected to the best matching localization based on the Accept-Language header of the browser (configurable with `verstaerker_i18nl10n.browser_language_redirect`).
